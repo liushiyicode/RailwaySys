@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>铁路员工安全风险画像系统</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        :root { --railway-blue: #004098; }
+        body { background-color: #f5f7fa; font-family: "Microsoft YaHei", sans-serif; }
+        .top-banner { background: var(--railway-blue); color: white; padding: 40px 0 70px; }
+        .search-area { margin-top: -40px; }
+        .main-card { border: none; border-radius: 12px; box-shadow: 0 5px 15px rgba(0,0,0,0.05); }
+        .employee-card { border-left: 5px solid var(--railway-blue); margin-bottom: 30px; }
+        .stat-box { border-radius: 10px; padding: 15px; color: white; }
+        .bg-safe { background: #28a745; }
+        .bg-danger-custom { background: #c00000; }
+    </style>
+</head>
+<body>
+
+<div class="top-banner text-center">
+    <div class="container">
+        <h2 class="fw-bold">🚆 铁路员工安全风险画像系统</h2>
+        <p class="opacity-75">全中文数据查阅终端</p>
+    </div>
+</div>
+
+<div class="container mb-5">
+    <div class="row justify-content-center search-area mb-4">
+        <div class="col-md-10">
+            <div class="card main-card p-3 shadow">
+                <form method="get" class="row g-2">
+                    <div class="col-md-9">
+                        <input type="text" name="q" class="form-control form-control-lg border-0 bg-light"
+                               placeholder="输入姓名或工号查询..." value="{{ query|default:'' }}">
+                    </div>
+                    <div class="col-md-3">
+                        <button type="submit" class="btn btn-primary btn-lg w-100 fw-bold">执行查询</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="row mb-4 g-3 text-center">
+        <div class="col-md-6">
+            <div class="stat-box bg-danger-custom shadow-sm">
+                <small class="opacity-75">全段本月事故总计</small>
+                <h3 class="fw-bold mb-0">{{ this_month_count }} 起</h3>
+            </div>
+        </div>
+        <div class="col-md-6">
+            <div class="stat-box bg-safe shadow-sm">
+                <small class="opacity-75">全段安全运行天数</small>
+                <h3 class="fw-bold mb-0">{{ safe_days }} 天</h3>
+            </div>
+        </div>
+    </div>
+
+    {% if results_data %}
+        {% for item in results_data %}
+        <div class="card main-card employee-card">
+            <div class="row g-0">
+                <div class="col-xl-3 col-lg-4 p-4 text-center border-end bg-light bg-opacity-25">
+                    <div class="mb-3 fs-1">👤</div>
+                    <h4 class="fw-bold">{{ item.info.name }}</h4>
+                    <p class="text-muted small">工号：{{ item.info.employee_id }}</p>
+                    <div class="badge bg-{{ item.risk.color }} p-2 w-100 mb-3">风险评定：{{ item.risk.text }}</div>
+                    <div class="text-start small p-3 bg-white rounded border">
+                        <div class="mb-1"><strong>部门：</strong>{{ item.info.department }}</div>
+                        <div class="mb-1"><strong>职名：</strong>{{ item.info.position }}</div>
+                        <div><strong>日期：</strong>{{ today|date:"Y年m月d日" }}</div>
+                    </div>
+                </div>
+
+                <div class="col-xl-9 col-lg-8 p-4">
+                    <div class="row">
+                        <div class="col-md-7 border-end">
+                            <h6 class="fw-bold text-primary mb-3">📅 近90天记录明细</h6>
+                            {% if item.recent_accidents %}
+                                <table class="table table-sm table-hover small">
+                                    <thead><tr><th>日期</th><th>类别</th><th>说明</th></tr></thead>
+                                    <tbody>
+                                        {% for acc in item.recent_accidents %}
+                                        <tr>
+                                            <td>{{ acc.date|date:"m-d" }}</td>
+                                            <td><span class="text-danger">●</span> {{ acc.type }}</td>
+                                            <td class="text-muted">{{ acc.description|truncatechars:15 }}</td>
+                                        </tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            {% else %}
+                                <div class="alert alert-success small py-2 mt-4 text-center">近三月无违章记录</div>
+                            {% endif %}
+                        </div>
+
+                        <div class="col-md-5 ps-md-4 text-center">
+                            <h6 class="small fw-bold text-secondary mb-2">历史构成与趋势分析</h6>
+                            <div id="bing-{{ item.info.id }}" style="width: 100%; height: 160px;"></div>
+                            <hr class="my-2 opacity-25">
+                            <div id="trend-{{ item.info.id }}" style="width: 100%; height: 160px;"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    {% endif %}
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    {% for item in results_data %}
+    (function() {
+        // 1. 饼图
+        var bDom = document.getElementById('bing-{{ item.info.id }}');
+        var bChart = echarts.init(bDom);
+        var bData = {{ item.chart_json|safe|default:"[]" }};
+        bChart.setOption({
+            tooltip: { trigger: 'item' },
+            series: [{
+                type: 'pie', radius: ['40%', '70%'],
+                data: bData.length > 0 ? bData : [{name: '无记录', value: 1, itemStyle: {color: '#eee'}}],
+                label: { show: true, fontSize: 10 }
+            }],
+            color: ['#004098', '#28a745', '#fac858', '#ee6666']
+        });
+
+        // 2. 折线图
+        var tDom = document.getElementById('trend-{{ item.info.id }}');
+        var tChart = echarts.init(tDom);
+        var tData = {{ item.trend_json|safe }};
+        tChart.setOption({
+            tooltip: { trigger: 'axis' },
+            grid: { top: 10, bottom: 20, left: 25, right: 10 },
+            xAxis: { type: 'category', data: tData.labels, axisLabel: { fontSize: 9 } },
+            yAxis: { type: 'value', minInterval: 1, axisLabel: { fontSize: 9 } },
+            series: [{
+                data: tData.values, type: 'line', smooth: true,
+                areaStyle: { color: 'rgba(0, 64, 152, 0.1)' },
+                itemStyle: { color: '#004098' }
+            }]
+        });
+    })();
+    {% endfor %}
+});
+</script>
+
+</body>
+</html>
